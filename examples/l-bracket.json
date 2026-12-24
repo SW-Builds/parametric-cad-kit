@@ -1,0 +1,64 @@
+{
+  "generator": "parametric-cad-kit",
+  "part": "l-bracket",
+  "units": "mm",
+  "parameters": {
+    "leg_a": 80.0,
+    "leg_b": 60.0,
+    "width": 40.0,
+    "thickness": 6.0,
+    "hole_diameter": 6.6,
+    "slot_length": 18.0,
+    "slot_width": 6.6
+  },
+  "properties": {
+    "volume_mm3": 31298.86,
+    "volume_cm3": 31.299,
+    "surface_area_mm2": 12906.44,
+    "bounding_box_mm": {
+      "min": [
+        0,
+        0,
+        0
+      ],
+      "max": [
+        80.0,
+        40.0,
+        60.0
+      ],
+      "size": [
+        80.0,
+        40.0,
+        60.0
+      ]
+    },
+    "material": "mild-steel",
+    "material_label": "Mild steel",
+    "density_g_cm3": 7.85,
+    "mass_g": 245.7,
+    "mass_all_materials_g": {
+      "mild-steel": 245.7,
+      "stainless-304": 250.39,
+      "aluminium-6061": 84.51,
+      "hdpe": 29.73
+    },
+    "triangles": 524,
+    "watertight": true
+  },
+  "bom": {
+    "item": "l-bracket",
+    "quantity": 1,
+    "material": "Mild steel",
+    "unit_mass_g": 245.7,
+    "total_mass_g": 245.7,
+    "stock_envelope_mm": [
+      80.0,
+      40.0,
+      60.0
+    ]
+  },
+  "notes": [
+    "Inside corner is modelled sharp (no bend radius).",
+    "Slot runs along the base leg; hole is centred on the upright leg."
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "generator": "parametric-cad-kit",
+  "part": "spur-gear",
+  "units": "mm",
+  "parameters": {
+    "teeth": 20,
+    "module": 2.0,
+    "bore_diameter": 8.0,
+    "face_width": 10.0,
+    "pressure_angle": 20.0,
+    "pitch_diameter": 40.0,
+    "tip_diameter": 44.0,
+    "root_diameter": 35.0
+  },
+  "properties": {
+    "volume_mm3": 11851.14,
+    "volume_cm3": 11.851,
+    "surface_area_mm2": 5127.79,
+    "bounding_box_mm": {
+      "min": [
+        -21.9988,
+        -21.9988,
+        0.0
+      ],
+      "max": [
+        21.9988,
+        21.9988,
+        10.0
+      ],
+      "size": [
+        43.9976,
+        43.9976,
+        10.0
+      ]
+    },
+    "material": "mild-steel",
+    "material_label": "Mild steel",
+    "density_g_cm3": 7.85,
+    "mass_g": 93.03,
+    "mass_all_materials_g": {
+      "mild-steel": 93.03,
+      "stainless-304": 94.81,
+      "aluminium-6061": 32.0,
+      "hdpe": 11.26
+    },
+    "triangles": 2288,
+    "watertight": true
+  },
+  "bom": {
+    "item": "spur-gear",
+    "quantity": 1,
+    "material": "Mild steel",
+    "unit_mass_g": 93.03,
+    "total_mass_g": 93.03,
+    "stock_envelope_mm": [
+      43.9976,
+      43.9976,
+      10.0
+    ]
+  },
+  "notes": [
+    "Tooth flanks are true involutes; root fillets are omitted (sharp root).",
+    "Plain bore without keyway."
+  ]
+}

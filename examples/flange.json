@@ -1,0 +1,62 @@
+{
+  "generator": "parametric-cad-kit",
+  "part": "flange",
+  "units": "mm",
+  "parameters": {
+    "outer_diameter": 120.0,
+    "bore_diameter": 50.0,
+    "thickness": 12.0,
+    "bolt_circle_diameter": 90.0,
+    "bolt_count": 6,
+    "bolt_hole_diameter": 11.0
+  },
+  "properties": {
+    "volume_mm3": 105178.85,
+    "volume_cm3": 105.179,
+    "surface_area_mm2": 26423.98,
+    "bounding_box_mm": {
+      "min": [
+        -60.0,
+        -60.0,
+        0.0
+      ],
+      "max": [
+        60.0,
+        60.0,
+        12.0
+      ],
+      "size": [
+        120.0,
+        120.0,
+        12.0
+      ]
+    },
+    "material": "mild-steel",
+    "material_label": "Mild steel",
+    "density_g_cm3": 7.85,
+    "mass_g": 825.65,
+    "mass_all_materials_g": {
+      "mild-steel": 825.65,
+      "stainless-304": 841.43,
+      "aluminium-6061": 283.98,
+      "hdpe": 99.92
+    },
+    "triangles": 2328,
+    "watertight": true
+  },
+  "bom": {
+    "item": "flange",
+    "quantity": 1,
+    "material": "Mild steel",
+    "unit_mass_g": 825.65,
+    "total_mass_g": 825.65,
+    "stock_envelope_mm": [
+      120.0,
+      120.0,
+      12.0
+    ]
+  },
+  "notes": [
+    "Bolt holes are equally spaced and clocked half a pitch from the horizontal axis."
+  ]
+}
