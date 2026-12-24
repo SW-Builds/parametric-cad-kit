@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>parametric-cad-kit | browser CAD previewer</title>
+<style>
+  :root { --bg:#0f172a; --panel:#ffffff; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --accent:#2563eb; --accent2:#0ea5e9; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:#f1f5f9; }
+  header { background: linear-gradient(120deg, #0f172a, #1e3a8a); color:#fff; padding: 22px 28px; }
+  header h1 { margin:0; font-size: 24px; letter-spacing:.2px; }
+  header p { margin:6px 0 0; color:#cbd5e1; font-size:14px; }
+  main { display:grid; grid-template-columns: 320px 1fr; gap:18px; padding:18px; max-width:1500px; margin:0 auto; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; box-shadow: 0 1px 2px rgba(15,23,42,.06); }
+  .controls { padding:16px; align-self:start; }
+  .controls h2, .panel h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin: 4px 0 10px; }
+  .parts { display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:14px; }
+  .parts button { border:1px solid var(--line); background:#f8fafc; border-radius:10px; padding:10px 6px; cursor:pointer; font-weight:600; color:#334155; }
+  .parts button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .row { margin: 10px 0; }
+  .row label { display:flex; justify-content:space-between; font-size:13px; color:#334155; margin-bottom:4px; }
+  .row label output { font-variant-numeric: tabular-nums; font-weight:600; color:var(--ink); }
+  input[type=range] { width:100%; accent-color: var(--accent); }
+  select { width:100%; padding:8px; border-radius:8px; border:1px solid var(--line); background:#fff; }
+  .views { display:grid; grid-template-columns: 1fr 1fr; gap:18px; }
+  .panel { padding:14px; }
+  canvas { width:100%; height:auto; display:block; border-radius:10px; }
+  #view2d { background:#0b2545; }
+  #view3d { background: radial-gradient(circle at 30% 20%, #f8fafc, #dbe4f0); cursor: grab; touch-action: none; }
+  .toolbar { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; align-items:center; }
+  .btn { border:0; border-radius:9px; padding:9px 14px; font-weight:600; cursor:pointer; background:var(--accent); color:#fff; }
+  .btn.secondary { background:#e2e8f0; color:#0f172a; }
+  .btn:hover { filter: brightness(1.05); }
+  .props { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-top:18px; }
+  .prop { background:#f8fafc; border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .prop .k { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  .prop .v { font-size:18px; font-weight:700; margin-top:2px; font-variant-numeric: tabular-nums; }
+  .props-wrap { padding:14px; margin-top:18px; }
+  pre { background:#0f172a; color:#e2e8f0; padding:12px; border-radius:10px; overflow:auto; font-size:12px; max-height:260px; }
+  .error { color:#b91c1c; font-size:13px; min-height:18px; margin-top:8px; }
+  .hint { font-size:12px; color:var(--muted); }
+  footer { text-align:center; color:var(--muted); font-size:12px; padding: 10px 0 24px; }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } .views { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>parametric-cad-kit</h1>
+  <p>Parametric mechanical parts in the browser: live 2D drawing, rotatable 3D preview, mass properties, STL and DXF export. All dimensions in mm.</p>
+</header>
+<main>
+  <section class="card controls">
+    <h2>Part</h2>
+    <div class="parts" id="partButtons"></div>
+    <div id="sliders"></div>
+    <h2>Material</h2>
+    <select id="material"></select>
+    <div class="error" id="error"></div>
+    <div class="toolbar">
+      <button class="btn" id="dlStl">Download STL</button>
+      <button class="btn" id="dlDxf">Download DXF</button>
+      <button class="btn secondary" id="dlJson">Download JSON</button>
+    </div>
+    <div class="toolbar"><button class="btn secondary" id="reset">Reset defaults</button></div>
+    <p class="hint">Drag the 3D view to rotate. Scroll to zoom.</p>
+  </section>
+  <section>
+    <div class="views">
+      <div class="card panel"><h2>2D drawing (DXF preview)</h2><canvas id="view2d" width="760" height="560"></canvas></div>
+      <div class="card panel">
+        <h2>3D preview</h2><canvas id="view3d" width="760" height="560"></canvas>
+        <div class="toolbar">
+          <label class="hint"><input type="checkbox" id="wire"> Wireframe overlay</label>
+          <label class="hint"><input type="checkbox" id="spin" checked> Auto-rotate</label>
+        </div>
+      </div>
+    </div>
+    <div class="card props-wrap">
+      <h2>Mass properties</h2>
+      <div class="props" id="props"></div>
+      <h2 style="margin-top:16px">JSON spec / BOM</h2>
+      <pre id="json"></pre>
+    </div>
+  </section>
+</main>
+<footer>parametric-cad-kit &middot; MIT License &middot; Planning geometry only; verify before manufacture.</footer>
+<script>
+"use strict";
+/* ------------------------------------------------------------------ maths */
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const vnorm=a=>Math.hypot(a[0],a[1],a[2]);
+const unit=a=>{const n=vnorm(a);return n===0?[0,0,0]:[a[0]/n,a[1]/n,a[2]/n];};
+const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+
+const CIRCLE_SEGMENTS=72, ARC_SEGMENTS=24;
+function circle(cx,cy,r,n=CIRCLE_SEGMENTS){const p=[];for(let i=0;i<n;i++){const a=2*Math.PI*i/n;p.push([cx+r*Math.cos(a),cy+r*Math.sin(a)]);}return p;}
+function slot(cx,cy,length,width,angle=0,n=ARC_SEGMENTS){
+  if(length<width) throw new Error("slot length must be at least the slot width");
+  const r=width/2, half=(length-width)/2, pts=[];
+  for(let i=0;i<=n;i++){const a=-Math.PI/2+Math.PI*i/n;pts.push([half+r*Math.cos(a),r*Math.sin(a)]);}
+  for(let i=0;i<=n;i++){const a=Math.PI/2+Math.PI*i/n;pts.push([-half+r*Math.cos(a),r*Math.sin(a)]);}
+  const ca=Math.cos(angle*Math.PI/180), sa=Math.sin(angle*Math.PI/180);
+  return pts.map(([x,y])=>[cx+x*ca-y*sa, cy+x*sa+y*ca]);
+}
+function signedArea(poly){let a=0;for(let i=0;i<poly.length;i++){const [x1,y1]=poly[i],[x2,y2]=poly[(i+1)%poly.length];a+=x1*y2-x2*y1;}return a/2;}
+const cross2=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+const samePt=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+function pointInTri(p,a,b,c){const d1=cross2(a,b,p),d2=cross2(b,c,p),d3=cross2(c,a,p);const neg=d1<0||d2<0||d3<0,pos=d1>0||d2>0||d3>0;return !(neg&&pos);}
+function dedupe(poly,eps=1e-9){const out=[];for(const p of poly){if(!out.length||dist(out[out.length-1],p)>eps)out.push(p);}if(out.length>1&&dist(out[0],out[out.length-1])<=eps)out.pop();return out;}
+
+function bridgeHoles(outer,holes){
+  let poly=outer.slice();
+  const hs=holes.slice().sort((h1,h2)=>Math.max(...h2.map(p=>p[0]))-Math.max(...h1.map(p=>p[0])));
+  for(const hole of hs){
+    let mIdx=0;hole.forEach((p,i)=>{if(p[0]>hole[mIdx][0])mIdx=i;});
+    const m=hole[mIdx];
+    let bestX=Infinity,bestEdge=-1,n=poly.length;
+    for(let i=0;i<n;i++){
+      const a=poly[i],b=poly[(i+1)%n];
+      if((a[1]>m[1])===(b[1]>m[1]))continue;
+      const x=a[0]+(m[1]-a[1])*(b[0]-a[0])/(b[1]-a[1]);
+      if(x>=m[0]&&x<bestX){bestX=x;bestEdge=i;}
+    }
+    if(bestEdge<0) throw new Error("hole lies outside the outer boundary");
+    const ip=[bestX,m[1]],a=poly[bestEdge],b=poly[(bestEdge+1)%n];
+    let pIdx=a[0]>b[0]?bestEdge:(bestEdge+1)%n;
+    const p=poly[pIdx];
+    if(!samePt(p,ip)){
+      let best=null;
+      for(let i=0;i<poly.length;i++){
+        const v=poly[i];
+        if(samePt(v,p)||samePt(v,m))continue;
+        if(cross2(poly[(i-1+poly.length)%poly.length],v,poly[(i+1)%poly.length])>=0)continue;
+        if(pointInTri(v,m,ip,p)){
+          const ang=Math.abs(v[1]-m[1])/Math.max(v[0]-m[0],1e-12);
+          if(best===null||ang<best[0])best=[ang,i];
+        }
+      }
+      if(best!==null)pIdx=best[1];
+    }
+    const holeLoop=hole.slice(mIdx).concat(hole.slice(0,mIdx));
+    poly=poly.slice(0,pIdx+1).concat(holeLoop,[holeLoop[0]],[poly[pIdx]],poly.slice(pIdx+1));
+  }
+  return poly;
+}
+function earClip(poly){
+  let idx=poly.map((_,i)=>i);const tris=[];let guard=0;
+  while(idx.length>3){
+    guard++;
+    if(guard>10*poly.length*poly.length)throw new Error("triangulation failed");
+    let found=false;const n=idx.length;
+    for(let k=0;k<n;k++){
+      const i0=idx[(k-1+n)%n],i1=idx[k],i2=idx[(k+1)%n];
+      const a=poly[i0],b=poly[i1],c=poly[i2];
+      const cr=cross2(a,b,c);
+      if(cr<-1e-12)continue;
+      if(Math.abs(cr)<=1e-12){idx.splice(k,1);found=true;break;}
+      let ok=true;
+      for(const j of idx){
+        if(j===i0||j===i1||j===i2)continue;
+        const p=poly[j];
+        if(samePt(p,a)||samePt(p,b)||samePt(p,c))continue;
+        const c1=cross2(a,b,p),c2=cross2(b,c,p),c3=cross2(c,a,p);
+        if(pointInTri(p,a,b,c)&&c1>=0&&c2>=0&&c3>=0&&(c1>0||c2>0||c3>0)){ok=false;break;}
+      }
+      if(ok){tris.push([a,b,c]);idx.splice(k,1);found=true;break;}
+    }
+    if(!found)throw new Error("triangulation failed (no ear)");
+  }
+  if(idx.length===3){const [a,b,c]=idx.map(i=>poly[i]);const cr=cross2(a,b,c);if(Math.abs(cr)>1e-12)tris.push(cr>0?[a,b,c]:[a,c,b]);}
+  return tris;
+}
+function triangulate(outer,holes=[]){
+  outer=dedupe(outer);if(signedArea(outer)<0)outer=outer.slice().reverse();
+  const hs=holes.map(h=>{h=dedupe(h);return signedArea(h)>0?h.slice().reverse():h;});
+  const poly=hs.length?bridgeHoles(outer,hs):outer;
+  return earClip(poly);
+}
+
+/* ------------------------------------------------------------------ solids */
+function mapPoint(p,z,plane){
+  const [x,y]=p;
+  if(plane==="xy")return [x,y,z];
+  if(plane==="xz")return [x,-z,y];
+  if(plane==="yz")return [z,x,y];
+  throw new Error("bad plane");
+}
+function extrude(outer,holes=[],height=1,z0=0,plane="xy"){
+  const z1=z0+height,tris=[];
+  const outerCcw=signedArea(outer)>0?outer:outer.slice().reverse();
+  const holesCw=holes.map(h=>signedArea(h)<0?h:h.slice().reverse());
+  for(const [a,b,c] of triangulate(outerCcw,holesCw)){
+    tris.push([mapPoint(a,z1,plane),mapPoint(b,z1,plane),mapPoint(c,z1,plane)]);
+    tris.push([mapPoint(a,z0,plane),mapPoint(c,z0,plane),mapPoint(b,z0,plane)]);
+  }
+  const wall=loop=>{const n=loop.length;for(let i=0;i<n;i++){const p=loop[i],q=loop[(i+1)%n];
+    const p0=mapPoint(p,z0,plane),q0=mapPoint(q,z0,plane),p1=mapPoint(p,z1,plane),q1=mapPoint(q,z1,plane);
+    tris.push([p0,q0,q1]);tris.push([p0,q1,p1]);}};
+  wall(outerCcw);holesCw.forEach(wall);
+  return tris;
+}
+function revolve(profile,segments=96){
+  let prof=profile.slice();if(signedArea(prof)<0)prof.reverse();
+  const tris=[],n=prof.length;
+  const pt=(r,z,k)=>{const a=2*Math.PI*k/segments;return [r*Math.cos(a),r*Math.sin(a),z];};
+  for(let i=0;i<n;i++){
+    const [r1,z1]=prof[i],[r2,z2]=prof[(i+1)%n];
+    if(Math.abs(r1)<1e-12&&Math.abs(r2)<1e-12)continue;
+    for(let k=0;k<segments;k++){
+      const a1=pt(r1,z1,k),a2=pt(r1,z1,k+1),b1=pt(r2,z2,k),b2=pt(r2,z2,k+1);
+      if(Math.abs(r1)<1e-12)tris.push([a1,b2,b1]);
+      else if(Math.abs(r2)<1e-12)tris.push([a1,a2,b1]);
+      else{tris.push([a1,b2,b1]);tris.push([a1,a2,b2]);}
+    }
+  }
+  return tris;
+}
+
+/* ------------------------------------------------------------------ drawings */
+function newDrawing(){return {polylines:[],circles:[],lines:[],texts:[]};}
+const dPoly=(d,pts,closed=true,layer="OUTLINE")=>d.polylines.push([pts,closed,layer]);
+const dCircle=(d,x,y,r,layer="OUTLINE")=>d.circles.push([x,y,r,layer]);
+const dLine=(d,x1,y1,x2,y2,layer="CENTER")=>d.lines.push([x1,y1,x2,y2,layer]);
+const dText=(d,x,y,h,s)=>d.texts.push([x,y,h,s]);
+function centerMark(d,x,y,r){const e=r*1.4;dLine(d,x-e,y,x+e,y);dLine(d,x,y-e,x,y+e);}
+function title(d,x,y,lines,h=3){lines.forEach((s,i)=>dText(d,x,y-i*h*1.6,h,s));}
+const g=v=>{const s=String(Math.round(v*1000)/1000);return s;};
+
+/* ------------------------------------------------------------------ parts */
+const MATERIALS={"mild-steel":[7.85,"Mild steel"],"stainless-304":[8.00,"304 stainless steel"],"aluminium-6061":[2.70,"6061 aluminium"],"hdpe":[0.95,"HDPE"]};
+const need=(name,v,min=0)=>{if(!isFinite(v)||v<=min)throw new Error(name+" must be greater than "+min);return v;};
+
+function flange(p){
+  const od=need("outer_diameter",p.outer_diameter),bore=need("bore_diameter",p.bore_diameter),t=need("thickness",p.thickness);
+  const bcd=need("bolt_circle_diameter",p.bolt_circle_diameter),n=Math.round(p.bolt_count),hd=need("bolt_hole_diameter",p.bolt_hole_diameter);
+  if(n<2||n>48)throw new Error("bolt_count must be from 2 to 48");
+  if(bore>=od)throw new Error("bore_diameter must be smaller than outer_diameter");
+  if(bcd-hd<=bore||bcd+hd>=od)throw new Error("bolt holes must lie between the bore and the outer edge");
+  if(bcd*Math.sin(Math.PI/n)<=hd)throw new Error("bolt holes overlap");
+  const holes=[];for(let i=0;i<n;i++){const a=2*Math.PI*i/n+Math.PI/n;holes.push([bcd/2*Math.cos(a),bcd/2*Math.sin(a)]);}
+  const tris=extrude(circle(0,0,od/2),[circle(0,0,bore/2),...holes.map(([x,y])=>circle(x,y,hd/2))],t);
+  const d=newDrawing();
+  dCircle(d,0,0,od/2);dCircle(d,0,0,bore/2);dCircle(d,0,0,bcd/2,"CENTER");
+  holes.forEach(([x,y])=>{dCircle(d,x,y,hd/2);centerMark(d,x,y,hd/2);});
+  centerMark(d,0,0,od/2*0.2);
+  const sx=od*0.75+15,R=od/2,rb=bore/2;
+  dPoly(d,[[sx,-R],[sx+t,-R],[sx+t,R],[sx,R]]);
+  dLine(d,sx,rb,sx+t,rb,"HIDDEN");dLine(d,sx,-rb,sx+t,-rb,"HIDDEN");
+  dLine(d,sx-5,0,sx+t+5,0);
+  title(d,-R,-R-12,["FLANGE","OD "+g(od)+"  BORE "+g(bore)+"  THK "+g(t),n+"x DIA "+g(hd)+" ON BCD "+g(bcd),"ALL DIMENSIONS IN MM"]);
+  return {kind:"flange",tris,drawing:d,params:{outer_diameter:od,bore_diameter:bore,thickness:t,bolt_circle_diameter:bcd,bolt_count:n,bolt_hole_diameter:hd}};
+}
+
+function lBracket(p){
+  const a=need("leg_a",p.leg_a),b=need("leg_b",p.leg_b),w=need("width",p.width),t=need("thickness",p.thickness);
+  const hd=need("hole_diameter",p.hole_diameter),sl=need("slot_length",p.slot_length),sw=need("slot_width",p.slot_width);
+  if(t>=a||t>=b)throw new Error("thickness must be smaller than both legs");
+  const baseLen=a-t,upLen=b-t;
+  if(sl<sw)throw new Error("slot_length must be at least slot_width");
+  if(sl+2*sw>baseLen||sw*3>w)throw new Error("slot does not fit on the base leg");
+  if(hd*2>upLen||hd*3>w)throw new Error("hole does not fit on the upright leg");
+  const slotCx=t+baseLen/2;
+  let slotPoly=slot(slotCx,w/2,sl,sw,0);if(signedArea(slotPoly)>0)slotPoly=slotPoly.slice().reverse();
+  const tris=[];
+  const quad=(p,q,r,s)=>{tris.push([p,q,r]);tris.push([p,r,s]);};
+  for(const [p1,q1,r1] of triangulate([[0,0],[t,0],[a,0],[a,w],[t,w],[0,w]],[slotPoly]))tris.push([[p1[0],p1[1],0],[r1[0],r1[1],0],[q1[0],q1[1],0]]);
+  for(const [p1,q1,r1] of triangulate([[t,0],[a,0],[a,w],[t,w]],[slotPoly]))tris.push([[p1[0],p1[1],t],[q1[0],q1[1],t],[r1[0],r1[1],t]]);
+  for(let i=0;i<slotPoly.length;i++){const [x1,y1]=slotPoly[i],[x2,y2]=slotPoly[(i+1)%slotPoly.length];quad([x1,y1,0],[x2,y2,0],[x2,y2,t],[x1,y1,t]);}
+  quad([a,0,0],[a,w,0],[a,w,t],[a,0,t]);
+  quad([a,w,0],[t,w,0],[t,w,t],[a,w,t]);
+  quad([t,w,0],[0,w,0],[0,w,t],[t,w,t]);
+  quad([t,0,0],[a,0,0],[a,0,t],[t,0,t]);
+  quad([0,0,0],[t,0,0],[t,0,t],[0,0,t]);
+  quad([0,w,0],[0,0,0],[0,0,t],[0,w,t]);
+  const hole=circle(w/2,t+upLen/2,hd/2);
+  const up=extrude([[0,t],[w,t],[w,b],[0,b]],[hole],t,0,"yz");
+  up.forEach(tri=>{if(!tri.every(v=>Math.abs(v[2]-t)<1e-9))tris.push(tri);});
+  const d=newDrawing();
+  dPoly(d,[[0,0],[a,0],[a,t],[t,t],[t,b],[0,b]]);
+  dLine(d,-3,t+upLen/2,t+3,t+upLen/2);
+  const ox=a+20;
+  dPoly(d,[[ox,0],[ox+baseLen,0],[ox+baseLen,w],[ox,w]]);
+  dPoly(d,slot(ox+baseLen/2,w/2,sl,sw),true);
+  centerMark(d,ox+baseLen/2,w/2,sw/2);
+  const oy=w+20;
+  dPoly(d,[[ox,oy],[ox+w,oy],[ox+w,oy+upLen],[ox,oy+upLen]]);
+  dCircle(d,ox+w/2,oy+upLen/2,hd/2);centerMark(d,ox+w/2,oy+upLen/2,hd/2);
+  dText(d,ox,-6,3,"BASE LEG (TOP VIEW)");dText(d,ox,oy+upLen+3,3,"UPRIGHT LEG (FACE VIEW)");
+  title(d,0,-12,["L-BRACKET","LEG A "+g(a)+"  LEG B "+g(b)+"  WIDTH "+g(w)+"  THK "+g(t),"SLOT "+g(sl)+" x "+g(sw)+"   HOLE DIA "+g(hd),"ALL DIMENSIONS IN MM"]);
+  return {kind:"l-bracket",tris,drawing:d,params:{leg_a:a,leg_b:b,width:w,thickness:t,hole_diameter:hd,slot_length:sl,slot_width:sw}};
+}
+
+function gearOutline(teeth,module,paDeg=20,flankPoints=8,tipPoints=3,rootPoints=3){
+  const z=teeth,m=module,alpha=paDeg*Math.PI/180;
+  const rp=m*z/2,rb=rp*Math.cos(alpha),ra=rp+m,rf=rp-1.25*m;
+  const invA=Math.tan(alpha)-alpha,halfTooth=Math.PI/(2*z),rStart=Math.max(rb,rf);
+  const flankAngle=r=>{const ar=Math.acos(Math.min(1,rb/r));return halfTooth+invA-(Math.tan(ar)-ar);};
+  const radii=[];for(let i=0;i<=flankPoints;i++)radii.push(rStart+(ra-rStart)*i/flankPoints);
+  const pitch=2*Math.PI/z,pts=[];
+  for(let k=0;k<z;k++){
+    const c=k*pitch,startRoot=c-pitch/2;
+    const leftRoot=rStart>rf?c-flankAngle(rStart):c-(halfTooth+invA);
+    for(let i=0;i<rootPoints;i++){const ang=startRoot+(leftRoot-startRoot)*i/rootPoints;pts.push([rf*Math.cos(ang),rf*Math.sin(ang)]);}
+    if(rf<rb)pts.push([rb*Math.cos(leftRoot),rb*Math.sin(leftRoot)]);
+    for(const r of radii){if(r<rb)continue;const ang=c-flankAngle(r);pts.push([r*Math.cos(ang),r*Math.sin(ang)]);}
+    const tipL=c-flankAngle(ra),tipR=c+flankAngle(ra);
+    for(let i=1;i<tipPoints;i++){const ang=tipL+(tipR-tipL)*i/tipPoints;pts.push([ra*Math.cos(ang),ra*Math.sin(ang)]);}
+    for(let i=radii.length-1;i>=0;i--){const r=radii[i];if(r<rb)continue;const ang=c+flankAngle(r);pts.push([r*Math.cos(ang),r*Math.sin(ang)]);}
+    const rightRoot=rStart>rf?c+flankAngle(rStart):c+(halfTooth+invA);
+    if(rf<rb)pts.push([rb*Math.cos(rightRoot),rb*Math.sin(rightRoot)]);
+    const endRoot=c+pitch/2;
+    for(let i=1;i<rootPoints;i++){const ang=rightRoot+(endRoot-rightRoot)*i/rootPoints;pts.push([rf*Math.cos(ang),rf*Math.sin(ang)]);}
+  }
+  return pts.filter((q,i)=>dist(q,pts[(i-1+pts.length)%pts.length])>1e-9);
+}
+function spurGear(p){
+  const z=Math.round(p.teeth),m=need("module",p.module),bore=need("bore_diameter",p.bore_diameter),fw=need("face_width",p.face_width),pa=need("pressure_angle",p.pressure_angle);
+  if(z<6||z>200)throw new Error("teeth must be from 6 to 200");
+  if(pa<14||pa>25)throw new Error("pressure_angle must be between 14 and 25 degrees");
+  const rp=m*z/2,rf=rp-1.25*m,ra=rp+m;
+  if(rf<=0||bore/2>=rf-0.5*m)throw new Error("bore_diameter is too large for this gear");
+  const outline=gearOutline(z,m,pa);
+  const tris=extrude(outline,[circle(0,0,bore/2)],fw);
+  const d=newDrawing();
+  dPoly(d,outline);dCircle(d,0,0,bore/2);dCircle(d,0,0,rp,"CENTER");centerMark(d,0,0,bore/2);
+  const sx=ra+15;
+  dPoly(d,[[sx,-ra],[sx+fw,-ra],[sx+fw,ra],[sx,ra]]);
+  dLine(d,sx,bore/2,sx+fw,bore/2,"HIDDEN");dLine(d,sx,-bore/2,sx+fw,-bore/2,"HIDDEN");
+  dLine(d,sx-5,0,sx+fw+5,0);
+  title(d,-ra,-ra-12,["SPUR GEAR","TEETH "+z+"  MODULE "+g(m)+"  PRESSURE ANGLE "+g(pa),"PITCH DIA "+g(2*rp)+"  TIP DIA "+g(2*ra)+"  ROOT DIA "+g(2*rf),"BORE "+g(bore)+"  FACE WIDTH "+g(fw),"ALL DIMENSIONS IN MM"]);
+  return {kind:"spur-gear",tris,drawing:d,params:{teeth:z,module:m,bore_diameter:bore,face_width:fw,pressure_angle:pa,pitch_diameter:2*rp,tip_diameter:2*ra,root_diameter:2*rf}};
+}
+function steppedBushing(p){
+  const fd=need("flange_diameter",p.flange_diameter),ft=need("flange_thickness",p.flange_thickness),bd=need("body_diameter",p.body_diameter);
+  const bl=need("body_length",p.body_length),bore=need("bore_diameter",p.bore_diameter);
+  if(bd>=fd)throw new Error("body_diameter must be smaller than flange_diameter");
+  if(bore>=bd)throw new Error("bore_diameter must be smaller than body_diameter");
+  const rf=fd/2,rb=bd/2,ri=bore/2,H=ft+bl;
+  const tris=revolve([[ri,0],[rf,0],[rf,ft],[rb,ft],[rb,H],[ri,H]]);
+  const d=newDrawing();
+  dPoly(d,[[-rf,0],[rf,0],[rf,ft],[rb,ft],[rb,H],[-rb,H],[-rb,ft],[-rf,ft]]);
+  dLine(d,-ri,0,-ri,H,"HIDDEN");dLine(d,ri,0,ri,H,"HIDDEN");
+  dLine(d,0,-5,0,H+5);
+  const ox=rf+rb+20;
+  dCircle(d,ox,H/2,rf);dCircle(d,ox,H/2,rb);dCircle(d,ox,H/2,ri);centerMark(d,ox,H/2,rf);
+  title(d,-rf,-14,["STEPPED BUSHING","FLANGE DIA "+g(fd)+" x "+g(ft)+"   BODY DIA "+g(bd)+" x "+g(bl),"BORE DIA "+g(bore),"ALL DIMENSIONS IN MM"]);
+  return {kind:"stepped-bushing",tris,drawing:d,params:{flange_diameter:fd,flange_thickness:ft,body_diameter:bd,body_length:bl,bore_diameter:bore}};
+}
+
+const PARTS={
+  "flange":{label:"Flange",build:flange,params:[
+    ["outer_diameter","Outer diameter",40,300,1,120],["bore_diameter","Bore diameter",5,200,1,50],["thickness","Thickness",2,40,0.5,12],
+    ["bolt_circle_diameter","Bolt circle diameter",20,280,1,90],["bolt_count","Bolt holes",2,24,1,6],["bolt_hole_diameter","Bolt hole diameter",2,30,0.5,11]]},
+  "l-bracket":{label:"Slotted L-bracket",build:lBracket,params:[
+    ["leg_a","Leg A (base)",30,200,1,80],["leg_b","Leg B (upright)",20,200,1,60],["width","Width",15,120,1,40],["thickness","Thickness",2,20,0.5,6],
+    ["hole_diameter","Hole diameter",2,20,0.2,6.6],["slot_length","Slot length",4,80,0.5,18],["slot_width","Slot width",2,20,0.2,6.6]]},
+  "spur-gear":{label:"Spur gear",build:spurGear,params:[
+    ["teeth","Teeth",6,80,1,20],["module","Module",0.5,6,0.25,2],["bore_diameter","Bore diameter",2,60,0.5,8],
+    ["face_width","Face width",2,40,0.5,10],["pressure_angle","Pressure angle",14,25,0.5,20]]},
+  "stepped-bushing":{label:"Stepped bushing",build:steppedBushing,params:[
+    ["flange_diameter","Flange diameter",10,100,1,30],["flange_thickness","Flange thickness",1,20,0.5,4],["body_diameter","Body diameter",6,90,1,22],
+    ["body_length","Body length",3,80,1,20],["bore_diameter","Bore diameter",2,80,0.5,12]]},
+};
+
+/* ------------------------------------------------------------------ analysis & export */
+function meshVolume(tris){let v=0;for(const [a,b,c] of tris)v+=dot(a,cross(b,c));return Math.abs(v)/6;}
+function meshArea(tris){let s=0;for(const [a,b,c] of tris)s+=0.5*vnorm(cross(sub(b,a),sub(c,a)));return s;}
+function bbox(tris){const mn=[Infinity,Infinity,Infinity],mx=[-Infinity,-Infinity,-Infinity];for(const t of tris)for(const p of t)for(let i=0;i<3;i++){mn[i]=Math.min(mn[i],p[i]);mx[i]=Math.max(mx[i],p[i]);}return {min:mn,max:mx,size:mx.map((v,i)=>v-mn[i])};}
+function isClosed(tris){
+  const edges=new Map();const key=p=>p.map(c=>(c+0).toFixed(6).replace("-0.000000","0.000000")).join(",");
+  for(const tri of tris){const pts=tri.map(key);for(let i=0;i<3;i++){const e=pts[i]+"|"+pts[(i+1)%3];edges.set(e,(edges.get(e)||0)+1);}}
+  for(const [e,n] of edges){const [a,b]=e.split("|");if(n!==1||(edges.get(b+"|"+a)||0)!==1)return false;}
+  return true;
+}
+const r2=(v,n=2)=>Math.round(v*10**n)/10**n;
+function summary(part,material){
+  const vol=meshVolume(part.tris),[dens,label]=MATERIALS[material],bb=bbox(part.tris);
+  const all={};for(const k in MATERIALS)all[k]=r2(vol/1000*MATERIALS[k][0]);
+  const props={volume_mm3:r2(vol),volume_cm3:r2(vol/1000,3),surface_area_mm2:r2(meshArea(part.tris)),
+    bounding_box_mm:{min:bb.min.map(v=>r2(v,4)),max:bb.max.map(v=>r2(v,4)),size:bb.size.map(v=>r2(v,4))},
+    material,material_label:label,density_g_cm3:dens,mass_g:r2(vol/1000*dens),mass_all_materials_g:all,triangles:part.tris.length,watertight:isClosed(part.tris)};
+  return {generator:"parametric-cad-kit",part:part.kind,units:"mm",parameters:part.params,properties:props,
+    bom:{item:part.kind,quantity:1,material:label,unit_mass_g:props.mass_g,total_mass_g:props.mass_g,stock_envelope_mm:props.bounding_box_mm.size},notes:[]};
+}
+function stlAscii(tris,name){
+  const out=["solid "+name];const f=v0=>{const v=v0+0;const [m,e]=v.toExponential(6).split("e");return m+"e"+(e[0]==="-"?"-":"+")+e.replace(/^[+-]/,"").padStart(2,"0");};
+  for(const [a,b,c] of tris){const n=unit(cross(sub(b,a),sub(c,a)));
+    out.push("  facet normal "+f(n[0])+" "+f(n[1])+" "+f(n[2]),"    outer loop");
+    for(const p of [a,b,c])out.push("      vertex "+p[0].toFixed(6)+" "+p[1].toFixed(6)+" "+p[2].toFixed(6));
+    out.push("    endloop","  endfacet");}
+  out.push("endsolid "+name);return out.join("\n")+"\n";
+}
+function dxfR12(d){
+  const out=[];const add=(c,v)=>{out.push(String(c),String(v));};
+  const f=v=>v.toFixed(4);
+  add(0,"SECTION");add(2,"HEADER");add(9,"$ACADVER");add(1,"AC1009");add(9,"$INSUNITS");add(70,4);add(9,"$MEASUREMENT");add(70,1);add(0,"ENDSEC");
+  add(0,"SECTION");add(2,"TABLES");
+  add(0,"TABLE");add(2,"LTYPE");add(70,3);
+  for(const [lt,desc,pat] of [["CONTINUOUS","Solid line",[]],["HIDDEN","Hidden",[6.35,3.175,-3.175]],["CENTER","Center",[31.75,19.05,-3.175,3.175,-3.175]]]){
+    add(0,"LTYPE");add(2,lt);add(70,0);add(3,desc);add(72,65);add(73,pat.length);add(40,Math.round(pat.reduce((s,p)=>s+Math.abs(p),0)*1e4)/1e4);
+    pat.forEach(p=>add(49,p));
+  }
+  add(0,"ENDTAB");
+  const layers={OUTLINE:7,HIDDEN:8,CENTER:1,TEXT:3};
+  add(0,"TABLE");add(2,"LAYER");add(70,4);
+  for(const l in layers){add(0,"LAYER");add(2,l);add(70,0);add(62,layers[l]);add(6,(l==="HIDDEN"||l==="CENTER")?l:"CONTINUOUS");}
+  add(0,"ENDTAB");add(0,"ENDSEC");
+  add(0,"SECTION");add(2,"ENTITIES");
+  for(const [pts,closed,layer] of d.polylines){add(0,"POLYLINE");add(8,layer);add(66,1);add(70,closed?1:0);for(const [x,y] of pts){add(0,"VERTEX");add(8,layer);add(10,f(x));add(20,f(y));add(30,"0.0");}add(0,"SEQEND");add(8,layer);}
+  for(const [x,y,r,layer] of d.circles){add(0,"CIRCLE");add(8,layer);add(10,f(x));add(20,f(y));add(30,"0.0");add(40,f(r));}
+  for(const [x1,y1,x2,y2,layer] of d.lines){add(0,"LINE");add(8,layer);add(10,f(x1));add(20,f(y1));add(30,"0.0");add(11,f(x2));add(21,f(y2));add(31,"0.0");}
+  for(const [x,y,h,s] of d.texts){add(0,"TEXT");add(8,"TEXT");add(10,f(x));add(20,f(y));add(30,"0.0");add(40,f(h));add(1,s);}
+  add(0,"ENDSEC");add(0,"EOF");
+  return out.join("\n")+"\n";
+}
+
+/* ------------------------------------------------------------------ drawing render */
+function drawBlueprint(cv,d){
+  const ctx=cv.getContext("2d"),W=cv.width,H=cv.height;
+  ctx.fillStyle="#0b2545";ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle="rgba(148,197,255,.08)";ctx.lineWidth=1;
+  for(let x=0;x<W;x+=20){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+  for(let y=0;y<H;y+=20){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+  let minx=Infinity,miny=Infinity,maxx=-Infinity,maxy=-Infinity;
+  const upd=(x,y)=>{minx=Math.min(minx,x);maxx=Math.max(maxx,x);miny=Math.min(miny,y);maxy=Math.max(maxy,y);};
+  d.polylines.forEach(([pts])=>pts.forEach(([x,y])=>upd(x,y)));
+  d.circles.forEach(([x,y,r])=>{upd(x-r,y-r);upd(x+r,y+r);});
+  d.lines.forEach(([x1,y1,x2,y2])=>{upd(x1,y1);upd(x2,y2);});
+  d.texts.forEach(([x,y,h,s])=>{upd(x,y-h*0.3);upd(x+s.length*h*0.62,y+h);});
+  const pad=30,s=Math.min((W-2*pad)/(maxx-minx||1),(H-2*pad)/(maxy-miny||1));
+  const ox=(W-(maxx-minx)*s)/2-minx*s, oy=(H+(maxy-miny)*s)/2+miny*s;
+  const X=x=>ox+x*s, Y=y=>oy-y*s;
+  const style=layer=>{
+    if(layer==="CENTER"){ctx.strokeStyle="#f87171";ctx.setLineDash([10*Math.min(1,s/3)+2,3,2,3]);ctx.lineWidth=1;}
+    else if(layer==="HIDDEN"){ctx.strokeStyle="#94a3b8";ctx.setLineDash([6,4]);ctx.lineWidth=1.2;}
+    else{ctx.strokeStyle="#e0f2fe";ctx.setLineDash([]);ctx.lineWidth=1.8;}
+  };
+  for(const [pts,closed,layer] of d.polylines){style(layer);ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(X(x),Y(y)):ctx.moveTo(X(x),Y(y)));if(closed)ctx.closePath();ctx.stroke();}
+  for(const [x,y,r,layer] of d.circles){style(layer);ctx.beginPath();ctx.arc(X(x),Y(y),r*s,0,2*Math.PI);ctx.stroke();}
+  for(const [x1,y1,x2,y2,layer] of d.lines){style(layer);ctx.beginPath();ctx.moveTo(X(x1),Y(y1));ctx.lineTo(X(x2),Y(y2));ctx.stroke();}
+  ctx.setLineDash([]);ctx.fillStyle="#fde68a";
+  for(const [x,y,h,t] of d.texts){ctx.font=(Math.max(9,h*s))+"px ui-monospace, Menlo, monospace";ctx.fillText(t,X(x),Y(y));}
+}
+
+/* ------------------------------------------------------------------ 3D render */
+const view={yaw:-0.7,pitch:0.5,zoom:1};
+function draw3D(cv,tris,wire){
+  const ctx=cv.getContext("2d"),W=cv.width,H=cv.height;
+  ctx.clearRect(0,0,W,H);
+  const bb=bbox(tris),c=bb.min.map((v,i)=>(v+bb.max[i])/2);
+  const radius=Math.hypot(...bb.size)/2||1;
+  const cy=Math.cos(view.yaw),sy=Math.sin(view.yaw),cp=Math.cos(view.pitch),sp=Math.sin(view.pitch);
+  const rot=p=>{const x=p[0]-c[0],y=p[1]-c[1],z=p[2]-c[2];
+    const x1=x*cy-y*sy,y1=x*sy+y*cy;           // yaw about z
+    const y2=y1*cp-z*sp,z2=y1*sp+z*cp;         // pitch about x
+    return [x1,z2,y2];};                        // screen x, screen y (up), depth
+  const scale=Math.min(W,H)*0.38/radius*view.zoom;
+  const light=unit([-0.4,-0.6,0.8]);
+  const faces=[];
+  for(const tri of tris){
+    const r=tri.map(rot);
+    const n=unit(cross(sub(r[1],r[0]),sub(r[2],r[0])));
+    if(n[2]<=0)continue; // back-face cull (depth axis points to viewer)
+    const wn=unit(cross(sub(tri[1],tri[0]),sub(tri[2],tri[0])));
+    const shade=0.35+0.65*Math.max(0,Math.abs(dot(wn,light)));
+    faces.push({r,depth:(r[0][2]+r[1][2]+r[2][2])/3,shade});
+  }
+  faces.sort((a,b)=>a.depth-b.depth);
+  for(const f of faces){
+    ctx.beginPath();f.r.forEach((p,i)=>{const x=W/2+p[0]*scale,y=H/2-p[1]*scale;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.closePath();
+    const s=f.shade;ctx.fillStyle="rgb("+Math.round(70+90*s)+","+Math.round(110+100*s)+","+Math.round(160+80*s)+")";
+    ctx.fill();
+    if(wire){ctx.strokeStyle="rgba(15,23,42,.35)";ctx.lineWidth=0.6;ctx.stroke();}
+    else{ctx.strokeStyle=ctx.fillStyle;ctx.lineWidth=0.5;ctx.stroke();}
+  }
+  // axes triad
+  const o=[40,H-40],L=26;
+  const axes=[[[1,0,0],"#ef4444","X"],[[0,1,0],"#22c55e","Y"],[[0,0,1],"#3b82f6","Z"]];
+  ctx.font="11px sans-serif";
+  for(const [a,col,lab] of axes){const rr=rot([a[0]+c[0],a[1]+c[1],a[2]+c[2]]);ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(o[0],o[1]);ctx.lineTo(o[0]+rr[0]*L,o[1]-rr[1]*L);ctx.stroke();ctx.fillStyle=col;ctx.fillText(lab,o[0]+rr[0]*(L+8)-3,o[1]-rr[1]*(L+8)+3);}
+}
+
+/* ------------------------------------------------------------------ UI */
+let current="flange", values={}, material="mild-steel", part=null, interacting=false;
+const $=id=>document.getElementById(id);
+function defaults(kind){const v={};PARTS[kind].params.forEach(([k,,,,,d])=>v[k]=d);return v;}
+function buildButtons(){
+  const box=$("partButtons");box.innerHTML="";
+  for(const k in PARTS){const b=document.createElement("button");b.textContent=PARTS[k].label;b.dataset.kind=k;b.onclick=()=>{current=k;values=defaults(k);buildButtons();buildSliders();update();};if(k===current)b.classList.add("active");box.appendChild(b);}
+}
+function buildSliders(){
+  const box=$("sliders");box.innerHTML="";
+  PARTS[current].params.forEach(([k,label,min,max,step])=>{
+    const row=document.createElement("div");row.className="row";
+    row.innerHTML='<label>'+label+'<output id="out_'+k+'">'+values[k]+'</output></label><input type="range" id="in_'+k+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+values[k]+'">';
+    box.appendChild(row);
+    row.querySelector("input").oninput=e=>{values[k]=parseFloat(e.target.value);$("out_"+k).textContent=values[k];update();};
+  });
+}
+function buildMaterials(){const s=$("material");for(const k in MATERIALS){const o=document.createElement("option");o.value=k;o.textContent=MATERIALS[k][1]+" ("+MATERIALS[k][0]+" g/cm\u00b3)";s.appendChild(o);}s.onchange=()=>{material=s.value;update();};}
+function update(){
+  try{
+    part=PARTS[current].build(values);
+    $("error").textContent="";
+  }catch(e){$("error").textContent=e.message;return;}
+  drawBlueprint($("view2d"),part.drawing);
+  draw3D($("view3d"),part.tris,$("wire").checked);
+  const s=summary(part,material),p=s.properties,bb=p.bounding_box_mm.size;
+  const items=[["Volume",p.volume_cm3.toFixed(2)+" cm\u00b3"],["Surface area",(p.surface_area_mm2/100).toFixed(1)+" cm\u00b2"],
+    ["Bounding box",bb.map(v=>+v.toFixed(1)).join(" \u00d7 ")+" mm"],["Mass ("+p.material_label+")",p.mass_g.toFixed(1)+" g"],
+    ["Triangles",p.triangles],["Watertight",p.watertight?"yes":"no"]];
+  $("props").innerHTML=items.map(([k,v])=>'<div class="prop"><div class="k">'+k+'</div><div class="v">'+v+'</div></div>').join("");
+  $("json").textContent=JSON.stringify(s,null,2);
+}
+function download(name,text,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);}
+$("dlStl").onclick=()=>part&&download(part.kind+".stl",stlAscii(part.tris,part.kind),"model/stl");
+$("dlDxf").onclick=()=>part&&download(part.kind+".dxf",dxfR12(part.drawing),"application/dxf");
+$("dlJson").onclick=()=>part&&download(part.kind+".json",JSON.stringify(summary(part,material),null,2)+"\n","application/json");
+$("reset").onclick=()=>{values=defaults(current);buildSliders();update();};
+$("wire").onchange=()=>update();
+
+const cv3=$("view3d");let drag=null;
+cv3.addEventListener("pointerdown",e=>{drag=[e.clientX,e.clientY];interacting=true;cv3.setPointerCapture(e.pointerId);});
+cv3.addEventListener("pointermove",e=>{if(!drag)return;view.yaw+=(e.clientX-drag[0])*0.01;view.pitch=Math.max(-1.5,Math.min(1.5,view.pitch+(e.clientY-drag[1])*0.01));drag=[e.clientX,e.clientY];if(part)draw3D(cv3,part.tris,$("wire").checked);});
+cv3.addEventListener("pointerup",()=>{drag=null;interacting=false;});
+cv3.addEventListener("wheel",e=>{e.preventDefault();view.zoom=Math.max(0.3,Math.min(4,view.zoom*(e.deltaY<0?1.1:0.9)));if(part)draw3D(cv3,part.tris,$("wire").checked);},{passive:false});
+let last=performance.now();
+function animate(t){const dt=t-last;last=t;if($("spin").checked&&!interacting&&part&&!window.matchMedia("(prefers-reduced-motion: reduce)").matches){view.yaw+=dt*0.00025;draw3D(cv3,part.tris,$("wire").checked);}requestAnimationFrame(animate);}
+requestAnimationFrame(animate);
+
+const h=location.hash.replace("#","");if(PARTS[h])current=h;
+values=defaults(current);buildButtons();buildSliders();buildMaterials();update();
+window.parametricCadKit={PARTS,summary,stlAscii,dxfR12,meshVolume,isClosed,getPart:()=>part};
+</script>
+</body>
+</html>

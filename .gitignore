@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# Test / tooling caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Generated CAD output
+output/
+*.stl
+*.dxf
+!examples/*.stl
+!examples/*.dxf
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+.pytest_cache/

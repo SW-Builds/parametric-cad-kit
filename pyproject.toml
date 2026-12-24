@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "parametric-cad-kit"
+version = "0.1.0"
+description = "Parametric mechanical parts (flange, L-bracket, spur gear, stepped bushing) exported as STL, DXF and JSON, with a browser previewer."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Stephen Whyte / SW-Builds" }]
+requires-python = ">=3.9"
+dependencies = []
+keywords = ["cad", "parametric", "stl", "dxf", "mechanical", "3d-printing"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Manufacturing",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering",
+]
+
+[project.urls]
+Homepage = "https://github.com/SW-Builds/parametric-cad-kit"
+
+[project.scripts]
+parametric-cad = "parametric_cad.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
